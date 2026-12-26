@@ -64,7 +64,11 @@ header p { margin: 0; color: var(--muted); max-width: 62ch; }
 .steps { margin: 0; padding-left: 1.3em; display: grid; gap: 6px; font-size: 0.88rem; }
 .steps b { font-weight: 600; }
 details summary { cursor: pointer; font-size: 0.88rem; font-weight: 500; color: var(--accent); }
-#glossaryBox[open], #refineAllBox[open] { gap: 10px; }
+#glossaryBox[open], #refineAllBox[open], #changesBox[open] { gap: 10px; }
+.changes { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 6px; }
+.changes li { display: flex; gap: 8px; align-items: flex-start; }
+.changes .check { flex: 1; min-width: 0; align-items: flex-start; overflow-wrap: anywhere; }
+.changes li:has(input:not(:checked)) .check { opacity: 0.65; }
 .hlist { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; max-height: 420px; overflow: auto; }
 .hitem { display: flex; align-items: center; gap: 8px; padding: 6px 4px 6px 8px; border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
 .hicon { flex: none; }
@@ -443,6 +447,15 @@ select.needed { border-color: var(--marigold); }
             <button type="button" class="small" id="refineAllGo">Apply</button>
           </div>
         </details>
+        <details class="field notword" id="changesBox">
+          <summary>My changes for new files <span class="opt" id="changesCount"></span></summary>
+          <small class="help">Every change you make with Refine is kept here. New translations follow the ticked ones, in the next PDF too; untick any you don't want there. Pages already translated don't change. (Not with Chrome's translator.)</small>
+          <ul class="changes" id="changesList"></ul>
+          <div class="keyrow">
+            <input type="text" id="changeIn" maxlength="300" placeholder="Add a change, e.g. keep raga names in Hindi" aria-label="Add a change for new translations">
+            <button type="button" class="small" id="changeAdd">Add</button>
+          </div>
+        </details>
       </section>
 
       <section class="panel" id="historyPanel">
@@ -506,7 +519,7 @@ select.needed { border-color: var(--marigold); }
 
   <footer>
     <p>Your PDFs, images, translations and access code stay in this browser (so a refresh loses nothing; ✕ removes a file) and are sent only to the AI engine you choose (Chrome's translator sends nothing). On Google's free plan, Google may use what you send to improve its services, so don't upload private documents.</p>
-    <p>Version 1.16 · © 2026 Shreeyanshi Chandra · <a href="https://github.com/shreeyanshichandra/anuvad" target="_blank" rel="noopener">View code on GitHub</a></p>
+    <p>Version 1.17 · © 2026 Shreeyanshi Chandra · <a href="https://github.com/shreeyanshichandra/anuvad" target="_blank" rel="noopener">View code on GitHub</a></p>
   </footer>
 </div>
 
@@ -669,7 +682,11 @@ function fillResult(p, tools, body) {
     if (isWord && window.speechSynthesis) tools.append(btn("🔊 Listen", () => speak(p)));
     tools.append(btn("Edit", () => { p.editing = true; renderPage(p); }));
     tools.append(btn("Copy", () => copyResult(p.md, p.to)));
-    if (p.prevMd != null) tools.append(btn("Undo change", () => { p.md = p.prevMd; p.prevMd = null; p.words = countWords(p.md, langOf(p.to)); renderPage(p); }));
+    if (p.prevMd != null) tools.append(btn("Undo change", () => {
+      p.md = p.prevMd; p.prevMd = null; p.words = countWords(p.md, langOf(p.to)); renderPage(p);
+      const kept = p.keptIns && findChange(p.keptIns); p.keptIns = null;
+      if (kept?.on) { kept.on = false; saveChanges(); toast("Undone, and unticked in My changes."); }
+    }));
     const r = btn("Refine…", () => openRefine(p, body));
     r.title = "Select part of the translation first to change only that part";
     // Remember the selected text before the click can clear it.
@@ -696,6 +713,59 @@ function fillResult(p, tools, body) {
     body.innerHTML = `<p class="placeholder">${isWord ? "The dictionary card will appear here." : isSingle ? "The translation will appear here." : "Not translated yet."}</p>`;
   }
 }
+/* ---------- My changes: refine instructions kept for new files ---------- */
+const CHANGES_STORE = "anuvad.changes", CHANGES_MAX = 30;
+let changes = [];   // {t: the instruction, on: whether new translations follow it}
+function loadChanges() {
+  try { changes = JSON.parse(store.get(CHANGES_STORE) || "[]").filter((c) => typeof c?.t === "string" && c.t).map((c) => ({ t: c.t, on: !!c.on })); } catch { changes = []; }
+  renderChanges();
+}
+function saveChanges() { store.set(CHANGES_STORE, JSON.stringify(changes)); renderChanges(); }
+function findChange(t) { return changes.find((c) => c.t.toLowerCase() === t.toLowerCase()); }
+// Adds a change, or ticks it if it's already in the list. Returns false if the list is full.
+function addChange(t, on) {
+  const old = findChange(t);
+  if (old) old.on = old.on || on;
+  else if (changes.length >= CHANGES_MAX) return false;
+  else changes.push({ t, on });
+  saveChanges();
+  return true;
+}
+function renderChanges() {
+  const on = changes.filter((c) => c.on).length;
+  $("#changesCount").textContent = changes.length ? `(${on} of ${changes.length} on)` : "(none yet)";
+  $("#changesList").replaceChildren(...changes.map((c) => {
+    const li = document.createElement("li"), label = document.createElement("label"), box = document.createElement("input"), text = document.createElement("span"), x = document.createElement("button");
+    label.className = "check"; box.type = "checkbox"; box.checked = c.on; text.textContent = c.t; text.dir = "auto";
+    box.onchange = () => { c.on = box.checked; store.set(CHANGES_STORE, JSON.stringify(changes)); $("#changesCount").textContent = `(${changes.filter((k) => k.on).length} of ${changes.length} on)`; };
+    x.type = "button"; x.className = "small"; x.textContent = "✕"; x.title = "Delete this change"; x.setAttribute("aria-label", `Delete the change “${c.t}”`);
+    x.onclick = () => { changes = changes.filter((k) => k !== c); saveChanges(); };
+    label.append(box, text); li.append(label, x);
+    return li;
+  }));
+}
+function addTypedChange() {
+  const t = $("#changeIn").value.trim();
+  if (!t) { toast("Type the change first, e.g. “more formal”."); return; }
+  if (!addChange(t, true)) { toast(`The list is full (${CHANGES_MAX} changes). Delete one first.`); return; }
+  $("#changeIn").value = "";
+}
+// The ticked changes, as a rule for every new translation.
+function changesRule() {
+  const on = changes.filter((c) => c.on);
+  return on.length ? `- THE READER'S OWN CHANGES. The reader asked for these on earlier files and wants them here too. Follow every one throughout; they win over the style and tone rules above, and if two of them clash, the later one wins:\n${on.map((c, i) => `  ${i + 1}. ${c.t}`).join("\n")}` : "";
+}
+// Refines, then keeps the instruction so the next file can follow it.
+async function refineAndKeep(items, ins, excerpt = "") {
+  const ok = await refineItems(items, ins, excerpt);
+  if (!ok || items[0].kind === "word") return;
+  const isNew = !findChange(ins)?.on;
+  if (!addChange(ins, !excerpt)) { toast(`Done, but My changes is full (${CHANGES_MAX}), so this one wasn't kept for new files.`); return; }
+  $("#changesBox").open = true;
+  if (items.length === 1 && !excerpt && isNew) items[0].keptIns = ins;   // so Undo change can untick it again
+  toast(excerpt ? "Changed. It's also in My changes: tick it there to use it in new files." : "Changed. New files will follow this too: see My changes.");
+}
+
 /* ---------- Refine with an instruction ---------- */
 // Text selected inside one translation (as shown on screen), or "" if nothing there is selected.
 function selectionIn(el) {
@@ -719,7 +789,8 @@ function refineRow(p) {
     const ins = input.value.trim();
     if (!ins) { toast("Say how it should change, e.g. “more formal”."); return; }
     const sel = p.refineSel; p.refineOpen = false; p.refineSel = "";
-    refineItems([p], ins, sel);
+    // A change to one selected part is kept too, but unticked: it may not suit a whole file.
+    refineAndKeep([p], ins, sel);
   };
   input.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } if (e.key === "Escape") { p.refineOpen = false; p.refineSel = ""; renderPage(p); } });
   row.querySelector(".keyrow").append(btn("Apply", go), btn("Cancel", () => { p.refineOpen = false; p.refineSel = ""; renderPage(p); }));
@@ -744,14 +815,15 @@ function refinePrompt(p, instruction, excerpt) {
 }
 // Rewrites translations following an instruction, a few at a time. The previous version is kept for "Undo change".
 async function refineItems(items, instruction, excerpt = "") {
-  if (!apiKey || running || !items.length) return;
-  if (engine === "chrome") { toast("Refine needs Google Gemini or Claude. Choose one under AI engine."); return; }
+  if (!apiKey || running || !items.length) return false;
+  if (engine === "chrome") { toast("Refine needs Google Gemini or Claude. Choose one under AI engine."); return false; }
+  let done = 0;
   running = true; ctl = new AbortController();
   $("#stop").hidden = false; $("#runMsg").hidden = true;
   if (!items[0].kind) renderFiles();
   const queue = [...items];
   let failed = "";
-  for (const p of items) { p.status = "working"; p.phase = "queued"; p.editing = false; p.prevMd = p.md; renderPage(p); }
+  for (const p of items) { p.status = "working"; p.phase = "queued"; p.editing = false; p.prevMd = p.md; p.keptIns = null; renderPage(p); }
   async function worker() {
     while (queue.length && !ctl.signal.aborted) {
       const p = queue.shift(), old = p.prevMd;
@@ -764,7 +836,7 @@ async function refineItems(items, instruction, excerpt = "") {
         });
         const md = res.text.trim().replace(/^```(?:markdown|md)?\n([\s\S]*?)\n```$/, "$1");
         if (res.truncated || !md) throw new RunError("The answer was cut short, so the page was left as it was.");
-        p.md = md; p.took = (Date.now() - p.tSend) / 1000;
+        p.md = md; p.took = (Date.now() - p.tSend) / 1000; done++;
       } catch (e) {
         p.md = old; p.prevMd = null;
         if (!(e.name === "AbortError" || ctl.signal.aborted)) failed = e instanceof TypeError ? `Couldn't reach ${aiName()}. Check your internet connection.` : e.message;
@@ -779,6 +851,7 @@ async function refineItems(items, instruction, excerpt = "") {
   if (failed) { $("#runMsg").textContent = failed; $("#runMsg").className = "notice bad"; $("#runMsg").hidden = false; }
   items.forEach(renderPage);
   if (!items[0].kind) renderFiles();
+  return done > 0;
 }
 function btn(label, fn) {
   const b = document.createElement("button"); b.className = "small"; b.textContent = label; b.onclick = fn;
@@ -1955,6 +2028,7 @@ function shortenPrompt(md, limit, words, T) {
     "- Never add anything that isn't in the text.",
     `- Lines in the original language (not ${T.name}) stay exactly as they are and do not count towards the limit.`,
     glossaryRule(T.name),
+    changesRule(),
     "Reply with the Markdown only: no preface, no notes, no code fences.",
     "",
     '"""',
@@ -2068,6 +2142,7 @@ function explainPrompt(p, hint, tall, limit) {
     "- If part of it can't be read or heard, say so rather than guessing.",
     `- If there's no content to explain, reply only with that fact, in ${tn}.`,
     glossaryRule(tn),
+    changesRule(),
     "Reply with the Markdown only: no preface, no notes, no code fences.",
     p.kind || p.doc.parts ? `\nContent:\n"""\n${p.source}\n"""` : "",
     hint ? `\nText layer extracted from the PDF by software (it may be garbled, so trust the images):\n"""\n${hint}\n"""` : "",
@@ -2088,6 +2163,7 @@ function audioPrompt(p, limit) {
     "",
     "- " + toneRule(tn),
     glossaryRule(tn),
+    changesRule(),
     `- If the spoken language is already ${tn}, give only the transcript. If nobody speaks in the recording, reply only with that fact, in ${tn}.`,
     "Reply with the Markdown only: no preface, no notes, no code fences.",
   ].join("\n");
@@ -2151,6 +2227,7 @@ function buildPrompt(p, hint, tall, limit) {
     !isText && handwritten() ? `- The page is handwritten. Read it line by line; work out unclear words from the sentence, the spelling of nearby words and the subject. Translate only what is written: never fill a gap with made-up content. Where a word stays doubtful, give your best reading followed by [?]. Ignore crossed-out words.` : "",
     isText ? "" : "- Write [illegible] for anything you cannot read. If the page has no text, reply only: (blank page)",
     "- " + layout,
+    changesRule(),
     "Reply with the Markdown only: no preface, no notes, no code fences.",
     $("#layout").value === "bi" ? ""
       : `IMPORTANT: the whole answer must be in ${tn}, including every heading, table cell and list item. Never copy the original ${orig} text into the answer; translate it.`,
@@ -2471,6 +2548,7 @@ async function finishLanguage(p) {
     "- Names of people, works and places, and technical terms with no exact equivalent: keep them in roman letters, with a short meaning in brackets the first time.",
     "- Never add or drop content.",
     glossaryRule(T.name),
+    changesRule(),
     "Reply with the translation only: no preface, no notes, no code fences.",
     "",
     '"""', first, '"""',
@@ -2484,6 +2562,7 @@ async function finishLanguage(p) {
       : `- Names of people, works and places: their standard ${T.name} spelling, in ${T.name} script.`,
     "- Never add or drop content.",
     glossaryRule(T.name),
+    changesRule(),
     "Reply with the Markdown only: no preface, no notes, no code fences.",
     "",
     '"""', first, '"""',
@@ -2737,8 +2816,10 @@ function refineAll() {
     items = pages.filter((p) => p.num >= a && p.num <= b && p.status === "done");
   }
   if (!items.length) { toast("Translate something first, then refine it."); return; }
-  refineItems(items, ins);
+  refineAndKeep(items, ins);
 }
+$("#changeAdd").onclick = addTypedChange;
+$("#changeIn").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addTypedChange(); } });
 $("#refineAllGo").onclick = refineAll;
 $("#refineAllIn").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); refineAll(); } });
 
@@ -3331,6 +3412,7 @@ window.addEventListener("scroll", placeTour, { passive: true });
 renderEmpty();
 fillLangs();
 restoreOptions();
+loadChanges();
 restoreText();
 updateButtons();
 restoreWork();

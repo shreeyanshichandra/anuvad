@@ -24,6 +24,10 @@ Last updated: 26 December 2026
 ### Portfolio
 - [x] A portfolio page at /portfolio/ explaining the problem, the subject-specific translation, 11 features and how it was built, with 14 real pictures of the app
 
+### v1.17: changes carry over to new files
+- [x] Refine instructions are kept in **My changes for new files** and followed by every new translation, with a tick for each to choose which ones apply
+- [x] A change made to one selected part is kept unticked; undoing a change on a page unticks it; the list survives a refresh
+
 ### v1.16: ZIP files
 - [x] A .zip (WhatsApp saves several pictures as one) is opened, and the pictures and documents inside are added in name order
 - [x] Clear messages for a ZIP that is damaged, too big or has nothing Anuvad can read
