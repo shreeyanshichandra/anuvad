@@ -2,7 +2,7 @@
 
 What's done, what's being worked on, and what's next. The bigger plan is in [ROADMAP.md](ROADMAP.md).
 
-Last updated: 27 November 2026
+Last updated: 26 December 2026
 
 ---
 
@@ -23,6 +23,11 @@ Last updated: 27 November 2026
 
 ### Portfolio
 - [x] A portfolio page at /portfolio/ explaining the problem, the subject-specific translation, 11 features and how it was built, with 14 real pictures of the app
+
+### v1.15: clean copy and safer key saving
+- [x] If the browser refuses to save the access code, Anuvad says so instead of "Code saved"
+- [x] A saved code is removed only when Google says it's invalid, not when Google refuses it for another reason (403)
+- [x] **Copy** and **Copy all** paste into Word as formatted text (headings, bold, lists, tables) with no `#`, `*` or `|` symbols; plain-text boxes get clean plain text
 
 ### v1.14: handwriting mode
 - [x] **Page type** option: Printed or Handwritten

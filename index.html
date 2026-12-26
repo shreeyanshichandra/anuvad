@@ -321,7 +321,8 @@ select.needed { border-color: var(--marigold); }
         </div>
         <div id="keyFull" hidden>
           <div style="display:grid;gap:10px">
-            <div class="saved"><span>Code saved <b id="keyMask"></b></span><button class="small" id="keyRemove">Remove</button></div>
+            <div class="saved"><span><span id="keyWord">Code saved</span> <b id="keyMask"></b></span><button class="small" id="keyRemove">Remove</button></div>
+            <div class="notice" id="keyUnsaved" hidden>This browser didn't let Anuvad save your code, so you'll be asked for it again next time. Leave any private or Guest window, and allow this site to save data in the browser's settings.</div>
             <label class="field"><span>AI model (speed vs. care)</span><select id="model"></select></label>
           </div>
         </div>
@@ -505,7 +506,7 @@ select.needed { border-color: var(--marigold); }
 
   <footer>
     <p>Your PDFs, images, translations and access code stay in this browser (so a refresh loses nothing; ✕ removes a file) and are sent only to the AI engine you choose (Chrome's translator sends nothing). On Google's free plan, Google may use what you send to improve its services, so don't upload private documents.</p>
-    <p>Version 1.14 · © 2026 Shreeyanshi Chandra · <a href="https://github.com/shreeyanshichandra/anuvad" target="_blank" rel="noopener">View code on GitHub</a></p>
+    <p>Version 1.15 · © 2026 Shreeyanshi Chandra · <a href="https://github.com/shreeyanshichandra/anuvad" target="_blank" rel="noopener">View code on GitHub</a></p>
   </footer>
 </div>
 
@@ -567,7 +568,8 @@ let ctl = null, running = false;
 
 const store = {
   get(k) { try { return localStorage.getItem(k) || ""; } catch { return ""; } },
-  set(k, v) { try { localStorage.setItem(k, v); } catch {} },
+  // True only if the browser really kept it.
+  set(k, v) { try { localStorage.setItem(k, v); return localStorage.getItem(k) === v; } catch { return false; } },
   del(k) { try { localStorage.removeItem(k); } catch {} },
 };
 
@@ -588,7 +590,7 @@ function renderMd(md) {
 /* ---------- UI helpers ---------- */
 function toast(msg) {
   const t = $("#toast"); t.textContent = msg; t.hidden = false;
-  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), 2600);
+  clearTimeout(toast._t); toast._t = setTimeout(() => (t.hidden = true), Math.max(2600, msg.length * 60));
 }
 function chip(status) {
   const map = { queued: ["Waiting", ""], idle: ["Not translated", ""], working: ["Translating", "working"], done: ["Translated", "done"], failed: ["Failed", "failed"] };
@@ -666,7 +668,7 @@ function fillResult(p, tools, body) {
     }
     if (isWord && window.speechSynthesis) tools.append(btn("🔊 Listen", () => speak(p)));
     tools.append(btn("Edit", () => { p.editing = true; renderPage(p); }));
-    tools.append(btn("Copy", () => copyText(p.md)));
+    tools.append(btn("Copy", () => copyResult(p.md, p.to)));
     if (p.prevMd != null) tools.append(btn("Undo change", () => { p.md = p.prevMd; p.prevMd = null; p.words = countWords(p.md, langOf(p.to)); renderPage(p); }));
     const r = btn("Refine…", () => openRefine(p, body));
     r.title = "Select part of the translation first to change only that part";
@@ -818,9 +820,39 @@ function updateButtons() {
     : !ready ? `${what[0].toUpperCase() + what.slice(1)} to start.` : "Next, choose the language you want under Translate to.";
 }
 
-async function copyText(text) {
-  try { await navigator.clipboard.writeText(text); toast("Copied"); }
-  catch { toast("Copy was blocked. Use Edit and select the text instead."); }
+// Copies a translation without Markdown symbols (#, **, |): formatted for Word, Docs and email,
+// and as clean plain text for places that take only text.
+function copyParts(md, to) {
+  const body = new DOMParser().parseFromString(renderMd(md), "text/html").body;
+  body.querySelectorAll("hr").forEach((el) => el.remove());
+  body.querySelectorAll(".tbl").forEach((el) => el.replaceWith(...el.childNodes));
+  // Bold marks the Markdown reader couldn't match up, such as **word:**next
+  const walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) if (!walk.currentNode.parentElement.closest("code")) walk.currentNode.data = walk.currentNode.data.replace(/\*\*([^*\n]+)\*\*/g, "$1");
+  // Word shows a pasted table without lines unless each cell asks for them.
+  body.querySelectorAll("table").forEach((el) => { el.style.borderCollapse = "collapse"; });
+  body.querySelectorAll("th, td").forEach((el) => { el.style.border = "1px solid #999"; el.style.padding = "4px 7px"; });
+  return { html: `<div ${langAttrs(to)}>${body.innerHTML}</div>`, text: plainText(body) };
+}
+function plainText(root) {
+  const inline = (n) => [...n.childNodes].map((c) => (c.nodeType === 3 ? c.data.replace(/\s+/g, " ")
+    : c.nodeType !== 1 || /^(UL|OL)$/.test(c.tagName) ? "" : c.tagName === "BR" ? "\n" : inline(c))).join("").replace(/ *\n */g, "\n").trim();
+  const list = (el, depth) => [...el.children].map((li, i) => "  ".repeat(depth) + (el.tagName === "OL" ? `${(el.start || 1) + i}. ` : "• ") + inline(li)
+    + [...li.children].filter((c) => /^(UL|OL)$/.test(c.tagName)).map((c) => "\n" + list(c, depth + 1)).join("")).join("\n");
+  return [...root.children].map((el) => (/^(UL|OL)$/.test(el.tagName) ? list(el, 0)
+    : el.tagName === "TABLE" ? [...el.rows].map((tr) => [...tr.cells].map((c) => inline(c).replace(/\n/g, " ")).join("\t")).join("\n")
+    : el.tagName === "PRE" ? el.textContent.trimEnd()
+    : el.tagName === "BLOCKQUOTE" ? plainText(el) : inline(el))).filter(Boolean).join("\n\n");
+}
+async function copyResult(md, to) {
+  try {
+    const { html, text } = copyParts(md, to);
+    if (window.ClipboardItem && navigator.clipboard.write) {
+      await navigator.clipboard.write([new ClipboardItem({
+        "text/html": new Blob([html], { type: "text/html" }), "text/plain": new Blob([text], { type: "text/plain" }) })]);
+    } else await navigator.clipboard.writeText(text);
+    toast("Copied");
+  } catch { toast("Copy was blocked. Use Edit and select the text instead."); }
 }
 
 /* ---------- Access code (API key) ---------- */
@@ -881,6 +913,8 @@ function showKeyState() {
   $("#keyEmptyClaude").hidden = engine !== "claude" || !!apiKey;
   $("#keyFull").hidden = chrome || !apiKey;
   $("#keyPanel").classList.toggle("key-needed", !apiKey);
+  $("#keyUnsaved").hidden = chrome || !apiKey || !keyUnsaved[engine];
+  $("#keyWord").textContent = store.get(engine === "claude" ? CLAUDE_KEY_STORE : KEY_STORE) ? "Code saved" : "Code in use (this tab only)";
   $("#keyMask").textContent = apiKey && !chrome ? "••••" + apiKey.slice(-4) : "";
   updateButtons();
   pages.forEach(renderPage);
@@ -899,6 +933,16 @@ const hasChromeTranslator = () => "Translator" in self;
 const explaining = () => $("#task").value === "explain" && mode !== "word" && engine !== "chrome";
 const aiName = () => (engine === "claude" ? "Anthropic" : "Google");
 const sessionKeys = {};   // keys not remembered on this device stay here until the tab closes
+const keyUnsaved = {};    // engines whose key the browser refused to keep
+// Keeps a checked key on this device if asked to, and says plainly when the browser won't allow it.
+function rememberKey(e, k, remember) {
+  const name = e === "claude" ? CLAUDE_KEY_STORE : KEY_STORE;
+  sessionKeys[e] = k;
+  keyUnsaved[e] = remember && !store.set(name, k);
+  if (!remember) store.del(name);
+  return keyUnsaved[e] ? "Your browser didn't let Anuvad save the code. It works until you close this tab."
+    : remember ? "Code saved. You're ready to translate." : "Code added for this tab only. You're ready to translate.";
+}
 function keyFor(e) {
   if (e === "chrome") return "chrome";
   return sessionKeys[e] || store.get(e === "claude" ? CLAUDE_KEY_STORE : KEY_STORE) || "";
@@ -919,7 +963,9 @@ async function setEngine(e) {
   else if (e === "gemini" && apiKey) {
     try { fillModels(await loadModels()); }
     catch (err) {
-      if (keyProblem(err)) { apiKey = ""; store.del(KEY_STORE); delete sessionKeys.gemini; showKeyState(); toast("Your saved code no longer works. Please add it again."); }
+      // Only a code Google calls invalid is removed. Other refusals can pass (a network, a limit, a setting), so the code stays.
+      if (err.status === 403) { fillModels([]); toast("Google refused your saved code just now. It's still saved: try again later, or remove it and add a new one."); }
+      else if (keyProblem(err)) { apiKey = ""; store.del(KEY_STORE); delete sessionKeys.gemini; showKeyState(); toast("Your saved code no longer works. Please add it again."); }
       else fillModels([]);
     }
   }
@@ -940,11 +986,11 @@ async function saveClaudeKey() {
       body: JSON.stringify({ model: CLAUDE_MODELS[0][0], messages: [{ role: "user", content: "Hi" }] }) });
     // A busy reply (429) or a model this key can't use (404) still means the key itself is fine.
     if (!res.ok && res.status !== 429 && res.status !== 404) throw new Error(res.status === 401 ? "This key doesn't work. Check that you copied the whole key, starting with sk-ant-." : `Anthropic said: ${(await res.json().catch(() => null))?.error?.message || res.statusText}`);
-    apiKey = k; sessionKeys.claude = k;
-    if ($("#keyRememberClaude").checked) store.set(CLAUDE_KEY_STORE, k); else store.del(CLAUDE_KEY_STORE);
+    apiKey = k;
+    const note = rememberKey("claude", k, $("#keyRememberClaude").checked);
     $("#keyInClaude").value = ""; msg.hidden = true;
     fillClaudeModels(); showKeyState();
-    toast("Key saved. You're ready to translate.");
+    toast(note);
   } catch (e) {
     msg.className = "err";
     msg.textContent = e instanceof TypeError ? "Couldn't reach Anthropic. Check your internet connection." : e.message;
@@ -966,10 +1012,10 @@ async function saveKey() {
   try {
     const models = await loadModels();
     fillModels(models);
-    if ($("#keyRemember").checked) store.set(KEY_STORE, k); else store.del(KEY_STORE);
+    const note = rememberKey("gemini", k, $("#keyRemember").checked);
     $("#keyIn").value = ""; msg.hidden = true;
     showKeyState();
-    toast("Code saved. You're ready to translate.");
+    toast(note);
   } catch (e) {
     apiKey = "";
     msg.className = "err";
@@ -3078,7 +3124,7 @@ async function makeDocx(origs = new Map()) {
 /* ---------- Download buttons ---------- */
 const fileBase = () => `${exportName()} - ${exportLang().name}`;
 $("#exMd").onclick = () => readyToExport() && download(`${fileBase()}.md`, combinedMd(), "text/markdown;charset=utf-8", ".md", "Markdown file");
-$("#copyAll").onclick = () => readyToExport() && copyText(combinedMd());
+$("#copyAll").onclick = () => readyToExport() && copyResult(combinedMd(), exportLang().code);
 // PDF, Word and .html can take a moment to make (pictures of the originals), so the Save window comes first:
 // the browser only allows it straight after the click.
 let making = false;

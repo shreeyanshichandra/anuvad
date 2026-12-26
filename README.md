@@ -55,7 +55,7 @@ Ordinary translators can't do anything with that. Anuvad **reads each page as an
 - **Tone**: like the original, formal, simple, academic or literal
 - **Glossary**: list your own translations for particular words (e.g. `राग = Raga`) and every translation follows them; **Fix a word everywhere** replaces a word in all finished translations at once
 - **Refine with an instruction**: select part of a translation (or none, for all of it), click **Refine…** and say *"more formal"* or *"simpler English"*; only that part is rewritten, with **Undo change** if you don't like it. **Refine the translation** does the same for every page at once
-- **Edit, copy or redo** any page
+- **Edit, copy or redo** any page. Copied text pastes into Word with its headings, bold, lists and tables, without `#` or `*` symbols
 - **History**: everything you translate is kept in your browser, so you can reopen past documents, texts and words later
 - **Download** as **PDF**, **Word (.docx)**, `.html` or `.md`, or copy everything, from the download bar at the top right. The PDF's text can be selected, searched and copied. Tick **Include the originals** for a bilingual download with each original page (or its text) before its translation. In Chrome and Edge, a Save window lets you choose the folder
 - **Nothing lost on refresh**: your PDFs, translations and settings are kept in your browser, so a refresh or reopening the tab picks up where you left off
