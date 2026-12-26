@@ -331,9 +331,9 @@ select.needed { border-color: var(--marigold); }
       <section class="panel pdfonly" id="uploadPanel">
         <span class="label">1 · Upload</span>
         <label class="drop" id="drop">
-          <input type="file" id="fileIn" accept="application/pdf,.pdf,image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif,.txt,.docx,.pptx,text/plain,audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,.webm,.aiff" multiple>
+          <input type="file" id="fileIn" accept="application/pdf,.pdf,image/jpeg,image/png,image/webp,image/gif,image/bmp,image/avif,.txt,.docx,.pptx,text/plain,audio/*,.mp3,.wav,.m4a,.aac,.ogg,.opus,.flac,.webm,.aiff,.zip,application/zip,application/x-zip-compressed" multiple>
           <strong id="dropTitle">Choose PDFs, images or documents</strong>
-          <small>PDF, JPG, PNG, Word (.docx), PowerPoint (.pptx), .txt or audio · drop them here · paste a screenshot with Ctrl + V · several files are translated as one</small>
+          <small>PDF, JPG, PNG, Word (.docx), PowerPoint (.pptx), .txt, audio or a .zip of them · drop them here · paste a screenshot with Ctrl + V · several files are translated as one</small>
         </label>
         <button type="button" id="recBtn">🎤 Record your voice</button>
         <label class="btnlink camera" id="cameraBtn">📷 Take a photo
@@ -506,7 +506,7 @@ select.needed { border-color: var(--marigold); }
 
   <footer>
     <p>Your PDFs, images, translations and access code stay in this browser (so a refresh loses nothing; ✕ removes a file) and are sent only to the AI engine you choose (Chrome's translator sends nothing). On Google's free plan, Google may use what you send to improve its services, so don't upload private documents.</p>
-    <p>Version 1.15 · © 2026 Shreeyanshi Chandra · <a href="https://github.com/shreeyanshichandra/anuvad" target="_blank" rel="noopener">View code on GitHub</a></p>
+    <p>Version 1.16 · © 2026 Shreeyanshi Chandra · <a href="https://github.com/shreeyanshichandra/anuvad" target="_blank" rel="noopener">View code on GitHub</a></p>
   </footer>
 </div>
 
@@ -1051,13 +1051,46 @@ const unitName = (d) => (d.ext === ".pptx" ? "slide" : d.parts ? "part" : "page"
 let lastDocId = 0;
 const nextDocId = () => (lastDocId = Math.max(Date.now(), lastDocId + 1, docSeq + 1));
 let pasteSeq = 0;
+// WhatsApp and email save several pictures at once as one .zip, so it is opened and the files inside are added in name order.
+const isZipFile = (f) => /\.zip$/i.test(f.name) || (!isTextDocFile(f) && /^application\/(x-)?zip(-compressed)?$/.test(f.type));
+const ZIP_MAX_FILES = 100, ZIP_MAX_BYTES = 300e6;
+async function unzipFiles(file) {
+  await loadScript(DOC_LIBS.jszip, "Couldn't load the ZIP reader. Check your internet connection.");
+  const zip = await JSZip.loadAsync(await file.arrayBuffer());
+  const base = (e) => e.name.split("/").pop(), stem = (e) => base(e).replace(/\.[a-z0-9]+$/i, "");
+  const entries = Object.values(zip.files).filter((e) => {
+    const f = { name: base(e), type: "" };
+    return !e.dir && !/^(\.|__MACOSX)/.test(e.name) && !f.name.startsWith(".") && (isPdfFile(f) || isImageFile(f) || isTextDocFile(f) || isAudioFile(f));
+  }).sort((a, b) => stem(a).localeCompare(stem(b), undefined, { numeric: true }));
+  if (!entries.length) throw new Error(`“${file.name}” has no pictures or documents Anuvad can read.`);
+  if (entries.length > ZIP_MAX_FILES || entries.reduce((n, e) => n + (e._data?.uncompressedSize || 0), 0) > ZIP_MAX_BYTES)
+    throw new Error(`“${file.name}” is too big to open here. Extract it and add up to ${ZIP_MAX_FILES} files at a time.`);
+  const out = [];
+  for (const e of entries) {
+    const ext = base(e).split(".").pop().toLowerCase(), pic = isImageFile({ name: base(e), type: "" });
+    out.push(new File([await e.async("blob")], base(e), { type: pic ? "image/" + ext.replace("jpg", "jpeg") : "" }));
+  }
+  return out;
+}
 async function loadFiles(files) {
   files = [...files];
   if (!files.length) return;
   if (running) { toast("Stop the current translation first."); return; }
+  if (files.some(isZipFile)) {
+    toast("Opening the ZIP file…");
+    const all = [];
+    for (const f of files) {
+      if (!isZipFile(f)) { all.push(f); continue; }
+      try { all.push(...await unzipFiles(f)); }
+      catch (e) { toast(/^(“|Couldn't load)/.test(e.message || "") ? e.message : `“${f.name}” could not be opened. It may be damaged or password-protected.`); }
+    }
+    files = all;
+    if (!files.length) return;
+    if (running) { toast("Stop the current translation first."); return; }
+  }
   const bad = files.filter((f) => !isPdfFile(f) && !isImageFile(f) && !isTextDocFile(f) && !isAudioFile(f));
   const oldOffice = bad.some((f) => /\.(doc|ppt)$/i.test(f.name)) ? " Old .doc and .ppt files: open them in Word or PowerPoint and save as .docx or .pptx first." : "";
-  if (bad.length) toast((bad.length === files.length ? "Choose PDFs, images, Word (.docx), PowerPoint (.pptx), .txt or audio files."
+  if (bad.length) toast((bad.length === files.length ? "Choose PDFs, images, Word (.docx), PowerPoint (.pptx), .txt, audio or .zip files."
     : `Skipped ${bad.map((f) => f.name).join(", ")}: not a file Anuvad can read.`) + oldOffice);
   if (docs.length && bad.length < files.length) grownFrom.add("files:" + docs.map((d) => d.id).join(","));
   for (const file of files) {

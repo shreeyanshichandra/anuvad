@@ -24,6 +24,10 @@ Last updated: 26 December 2026
 ### Portfolio
 - [x] A portfolio page at /portfolio/ explaining the problem, the subject-specific translation, 11 features and how it was built, with 14 real pictures of the app
 
+### v1.16: ZIP files
+- [x] A .zip (WhatsApp saves several pictures as one) is opened, and the pictures and documents inside are added in name order
+- [x] Clear messages for a ZIP that is damaged, too big or has nothing Anuvad can read
+
 ### v1.15: clean copy and safer key saving
 - [x] If the browser refuses to save the access code, Anuvad says so instead of "Code saved"
 - [x] A saved code is removed only when Google says it's invalid, not when Google refuses it for another reason (403)

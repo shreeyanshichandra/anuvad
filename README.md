@@ -35,6 +35,7 @@ Ordinary translators can't do anything with that. Anuvad **reads each page as an
 - **Handwritten pages**: set **Page type** to **Handwritten** and Anuvad sharpens the ink, sends bigger pictures and uses a more careful Gemini reader for handwriting (with a note if it has to fall back to the faster one). Hover over "translated in…" to see which model read the page
 - **Checks for untranslated text**: if a page comes back still in the original language, or in that language written in English letters (such as Hindi typed as "tabale ki sangat hoti hai"), Anuvad translates it again on its own, and shows a warning if any of it is still untranslated
 - **Word, PowerPoint and text files**: add `.docx`, `.pptx` or `.txt` files too. They're split into parts (one per slide for PowerPoint), shown side by side with their translation, and the original text can be corrected with **Edit original**
+- **ZIP files**: add a `.zip`, such as several pictures saved together from WhatsApp, and the pictures and documents inside are added in name order (up to 100 files)
 - **Text mode**: no PDF? Switch to **Text**, type or paste up to 20,000 characters and translate it with the same options and downloads
 - **Voice and audio**: click **Record your voice** or add an audio file (MP3, WAV, M4A and others, up to about 14 MB) to get a transcript and its translation (Gemini only)
 - **Explain mode**: choose **Explain in simple words** under *What to do* for a short summary, a plain explanation, the key terms and points to remember, instead of a line-by-line translation
